@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { anthropic, aiConfigured } from '@/lib/ai';
+import { anthropic, aiConfigured, AI_MODEL } from '@/lib/ai';
 
 /*
   POST /api/gender
@@ -43,9 +43,9 @@ export async function POST(req: NextRequest) {
   const username = clean(body.username) || clean(body.ig_username);
   if ((!firstName && !username) || !aiConfigured()) return NextResponse.json({ gender: 'unknown' });
 
-  try {
-    const msg = await anthropic.messages.create({
-      model: MODEL,
+  const ask = (model: string) =>
+    anthropic.messages.create({
+      model,
       max_tokens: 5,
       system:
         'You label an Instagram account as male, female or unknown from its display first name and username only. ' +
@@ -53,10 +53,17 @@ export async function POST(req: NextRequest) {
         'gender-neutral names and anything you are not fairly sure of are unknown. Reply with exactly one word: male, female or unknown.',
       messages: [{ role: 'user', content: `First name: ${firstName || '(none)'}\nUsername: ${username || '(none)'}` }],
     });
-    const text = msg.content.map((b) => (b.type === 'text' ? b.text : '')).join('').trim().toLowerCase();
-    const gender = text.startsWith('female') ? 'female' : text.startsWith('male') ? 'male' : 'unknown';
-    return NextResponse.json({ gender });
-  } catch {
-    return NextResponse.json({ gender: 'unknown' });
+  let note = '';
+  for (const model of [MODEL, AI_MODEL]) {
+    try {
+      const msg = await ask(model);
+      const text = msg.content.map((b) => (b.type === 'text' ? b.text : '')).join('').trim().toLowerCase();
+      const gender = text.startsWith('female') ? 'female' : text.startsWith('male') ? 'male' : 'unknown';
+      return NextResponse.json({ gender });
+    } catch (e) {
+      note = e instanceof Error ? e.message.slice(0, 160) : 'error';
+    }
   }
+  // Still "unknown" so the DM sends; the note is only there to diagnose from ManyChat's test panel.
+  return NextResponse.json({ gender: 'unknown', note });
 }
