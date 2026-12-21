@@ -38,8 +38,9 @@ export async function POST(req: NextRequest) {
   if (!authorized(req)) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   let body: Record<string, unknown> = {};
   try { body = await req.json(); } catch { /* empty body -> unknown */ }
-  const firstName = clean(body.first_name);
-  const username = clean(body.username);
+  // ManyChat's "Full Contact Data" sends ig_username and name; a hand-built body sends username.
+  const firstName = clean(body.first_name) || clean(body.name).split(' ')[0];
+  const username = clean(body.username) || clean(body.ig_username);
   if ((!firstName && !username) || !aiConfigured()) return NextResponse.json({ gender: 'unknown' });
 
   try {
