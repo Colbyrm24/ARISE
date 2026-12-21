@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { anthropic, aiConfigured, AI_MODEL } from '@/lib/ai';
+import { genderFromNames } from '@/lib/name-gender';
 
 /*
   POST /api/gender
@@ -41,7 +42,9 @@ export async function POST(req: NextRequest) {
   // ManyChat's "Full Contact Data" sends ig_username and name; a hand-built body sends username.
   const firstName = clean(body.first_name) || clean(body.name).split(' ')[0];
   const username = clean(body.username) || clean(body.ig_username);
-  if ((!firstName && !username) || !aiConfigured()) return NextResponse.json({ gender: 'unknown' });
+  if (!firstName && !username) return NextResponse.json({ gender: 'unknown' });
+  // No Claude key on this deployment: answer from the built-in name list.
+  if (!aiConfigured()) return NextResponse.json({ gender: genderFromNames(firstName, username), via: 'names' });
 
   const ask = (model: string) =>
     anthropic.messages.create({
@@ -64,6 +67,6 @@ export async function POST(req: NextRequest) {
       note = e instanceof Error ? e.message.slice(0, 160) : 'error';
     }
   }
-  // Still "unknown" so the DM sends; the note is only there to diagnose from ManyChat's test panel.
-  return NextResponse.json({ gender: 'unknown', note });
+  // Claude failed both times: fall back to the name list. The note is only for ManyChat's test panel.
+  return NextResponse.json({ gender: genderFromNames(firstName, username), via: 'names', note });
 }
