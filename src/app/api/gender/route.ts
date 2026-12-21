@@ -43,13 +43,14 @@ export async function POST(req: NextRequest) {
   const firstName = clean(body.first_name) || clean(body.name).split(' ')[0];
   const username = clean(body.username) || clean(body.ig_username);
   if (!firstName && !username) return NextResponse.json({ gender: 'unknown' });
-  // No Claude key on this deployment: answer from the built-in name list.
-  if (!aiConfigured()) return NextResponse.json({ gender: genderFromNames(firstName, username), via: 'names' });
+  // The built-in name list decides first: it is instant, free and predictable.
+  const listed = genderFromNames(firstName, username);
+  if (listed !== 'unknown' || !aiConfigured()) return NextResponse.json({ gender: listed, via: 'names' });
 
   const ask = (model: string) =>
     anthropic.messages.create({
       model,
-      max_tokens: 5,
+      max_tokens: 10,
       system:
         'You label an Instagram account as male, female or unknown from its display first name and username only. ' +
         'Use the name first; use the username when the name is missing or ambiguous. Brands, pages, couples, ' +
@@ -60,9 +61,9 @@ export async function POST(req: NextRequest) {
   for (const model of [MODEL, AI_MODEL]) {
     try {
       const msg = await ask(model);
-      const text = msg.content.map((b) => (b.type === 'text' ? b.text : '')).join('').trim().toLowerCase();
-      const gender = text.startsWith('female') ? 'female' : text.startsWith('male') ? 'male' : 'unknown';
-      return NextResponse.json({ gender });
+      const text = msg.content.map((b) => (b.type === 'text' ? b.text : '')).join('').toLowerCase();
+      const gender = /\bfemale\b/.test(text) ? 'female' : /\bmale\b/.test(text) ? 'male' : 'unknown';
+      return NextResponse.json({ gender, via: 'claude', raw: text.slice(0, 40) });
     } catch (e) {
       note = e instanceof Error ? e.message.slice(0, 160) : 'error';
     }
